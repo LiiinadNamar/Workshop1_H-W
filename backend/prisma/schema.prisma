@@ -1,0 +1,220 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  sessions            Session[]
+  passwordResetTokens PasswordResetToken[]
+  ownedRooms          Room[]               @relation("RoomOwner")
+  memberships         RoomMembership[]
+  roomBansReceived    RoomBan[]            @relation("RoomBanUser")
+  roomBansGiven       RoomBan[]            @relation("RoomBanBy")
+  invitationsSent     RoomInvitation[]     @relation("InviteFrom")
+  invitationsReceived RoomInvitation[]     @relation("InviteTo")
+  messages            Message[]
+  friendRequestsFrom  FriendRequest[]      @relation("ReqFrom")
+  friendRequestsTo    FriendRequest[]      @relation("ReqTo")
+  friendshipsA        Friendship[]         @relation("FriendA")
+  friendshipsB        Friendship[]         @relation("FriendB")
+  userBansGiven       UserBan[]            @relation("UserBanBanner")
+  userBansReceived    UserBan[]            @relation("UserBanBanned")
+  directThreadsA      DirectThread[]       @relation("ThreadA")
+  directThreadsB      DirectThread[]       @relation("ThreadB")
+  readStates          ReadState[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  userAgent String?
+  ip        String?
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+enum RoomVisibility {
+  public
+  private
+}
+
+enum MembershipRole {
+  member
+  admin
+}
+
+model Room {
+  id          String         @id @default(cuid())
+  name        String         @unique
+  description String         @default("")
+  visibility  RoomVisibility
+  ownerId     String
+  owner       User           @relation("RoomOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  createdAt   DateTime       @default(now())
+
+  memberships RoomMembership[]
+  bans        RoomBan[]
+  invitations RoomInvitation[]
+  messages    Message[]
+}
+
+enum InviteStatus {
+  pending
+  accepted
+  declined
+}
+
+model RoomInvitation {
+  id        String       @id @default(cuid())
+  roomId    String
+  inviterId String
+  inviteeId String
+  status    InviteStatus @default(pending)
+  message   String?
+  createdAt DateTime     @default(now())
+  room      Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  inviter   User         @relation("InviteFrom", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee   User         @relation("InviteTo", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@index([inviteeId, status])
+}
+
+model RoomMembership {
+  roomId String
+  userId String
+  role   MembershipRole @default(member)
+  room   Room           @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+}
+
+model RoomBan {
+  roomId     String
+  userId     String
+  bannedById String
+  createdAt  DateTime @default(now())
+  room       Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user       User     @relation("RoomBanUser", fields: [userId], references: [id], onDelete: Cascade)
+  bannedBy   User     @relation("RoomBanBy", fields: [bannedById], references: [id], onDelete: Cascade)
+
+  @@id([roomId, userId])
+}
+
+enum FriendRequestStatus {
+  pending
+  accepted
+  declined
+}
+
+model FriendRequest {
+  id        String              @id @default(cuid())
+  fromId    String
+  toId      String
+  message   String?
+  status    FriendRequestStatus @default(pending)
+  createdAt DateTime            @default(now())
+  fromUser  User                @relation("ReqFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  toUser    User                @relation("ReqTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@index([toId, status])
+  @@index([fromId, toId])
+}
+
+model Friendship {
+  userLowId  String
+  userHighId String
+  createdAt  DateTime @default(now())
+  userLow    User     @relation("FriendA", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh   User     @relation("FriendB", fields: [userHighId], references: [id], onDelete: Cascade)
+
+  @@id([userLowId, userHighId])
+}
+
+model UserBan {
+  bannerId  String
+  bannedId  String
+  createdAt DateTime @default(now())
+  banner    User     @relation("UserBanBanner", fields: [bannerId], references: [id], onDelete: Cascade)
+  banned    User     @relation("UserBanBanned", fields: [bannedId], references: [id], onDelete: Cascade)
+
+  @@id([bannerId, bannedId])
+}
+
+model DirectThread {
+  id         String    @id @default(cuid())
+  userLowId  String
+  userHighId String
+  frozenAt   DateTime?
+  createdAt  DateTime  @default(now())
+  userLow    User      @relation("ThreadA", fields: [userLowId], references: [id], onDelete: Cascade)
+  userHigh   User      @relation("ThreadB", fields: [userHighId], references: [id], onDelete: Cascade)
+  messages   Message[]
+
+  @@unique([userLowId, userHighId])
+}
+
+model Message {
+  id             String    @id @default(cuid())
+  roomId         String?
+  directThreadId String?
+  authorId       String?
+  text           String    @default("")
+  replyToId      String?
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  room         Room?         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  directThread DirectThread? @relation(fields: [directThreadId], references: [id], onDelete: Cascade)
+  author       User?         @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  replyTo      Message?      @relation("MessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]     @relation("MessageReply")
+  attachments  Attachment[]
+
+  @@index([roomId, createdAt])
+  @@index([directThreadId, createdAt])
+}
+
+model Attachment {
+  id           String  @id @default(cuid())
+  messageId    String
+  storedPath   String
+  originalName String
+  mimeType     String
+  size         Int
+  comment      String?
+  message      Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+}
+
+model ReadState {
+  id                String   @id @default(cuid())
+  userId            String
+  contextKey        String
+  lastReadMessageId String?
+  lastReadAt        DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, contextKey])
+}
